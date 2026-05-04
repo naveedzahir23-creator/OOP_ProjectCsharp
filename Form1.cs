@@ -2,29 +2,18 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
-using MySql.Data.MySqlClient;
 
 namespace oop
 {
     public partial class Form1 : Form
     {
-        string connectionString = "server=localhost;database=NaveedZahir;user=root;password=wc2028aus@naveed;";
-
-        // Containers
-        private Panel leftPanel;
-        private Panel rightPanel;
-        private Panel loginContainer;
-        private Panel signupContainer;
-
-        // Login Controls
-        private TextBox txtId, txtName, txtPass;
-        // Signup Controls
-        private TextBox txtNewId, txtNewName, txtNewPass, txtConfirmPass;
+        Panel leftPanel, rightPanel;
+        TextBox txtEmail, txtPassword;
 
         public Form1()
         {
-            this.Text = "TradeVision — Stock Intelligence Platform";
-            this.Size = new Size(900, 600);
+            this.Text = "TradeVision  —  Stock Intelligence Platform";
+            this.Size = new Size(900, 570);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.FormBorderStyle = FormBorderStyle.FixedSingle;
             this.MaximizeBox = false;
@@ -32,151 +21,269 @@ namespace oop
 
             BuildLeftPanel();
             BuildRightPanel();
-
-            // Show Login by default
-            ShowLoginView();
         }
 
-        private void BuildLeftPanel()
+        // ---------- HELPERS ----------
+        Label CreateLabel(string text, int x, int y, int size, Color color, bool bold = false)
         {
-            leftPanel = new Panel { Size = new Size(370, 600), Location = new Point(0, 0), BackColor = Color.FromArgb(6, 16, 32) };
-            this.Controls.Add(leftPanel);
-
-            // (Your existing Logo and Tagline code goes here...)
-            Label logo = new Label { Text = "TRADE VISION", ForeColor = Color.White, Font = new Font("Segoe UI", 14, FontStyle.Bold), Location = new Point(40, 40), AutoSize = true };
-            leftPanel.Controls.Add(logo);
-        }
-
-        private void BuildRightPanel()
-        {
-            rightPanel = new Panel { Size = new Size(530, 600), Location = new Point(370, 0), BackColor = Color.FromArgb(7, 13, 26) };
-            this.Controls.Add(rightPanel);
-
-            BuildLoginView();
-            BuildSignupView();
-        }
-
-        private void BuildLoginView()
-        {
-            loginContainer = new Panel { Size = rightPanel.Size, Location = new Point(0, 0), Visible = true };
-            rightPanel.Controls.Add(loginContainer);
-
-            AddHeader(loginContainer, "Welcome Back", "Sign in to your account");
-
-            txtId = CreateInput(loginContainer, "USER ID", 160, "Enter ID");
-            txtName = CreateInput(loginContainer, "NAME", 240, "Enter Name");
-            txtPass = CreateInput(loginContainer, "PASSWORD", 320, "••••••", true);
-
-            Button btnLogin = new Button { Text = "LOGIN", Size = new Size(400, 45), Location = new Point(60, 400), BackColor = Color.FromArgb(0, 200, 85), FlatStyle = FlatStyle.Flat, ForeColor = Color.White };
-            btnLogin.Click += LoginButton_Click;
-            loginContainer.Controls.Add(btnLogin);
-
-            Label lnkToSignup = new Label { Text = "Don't have an account? Sign Up", ForeColor = Color.Gray, Location = new Point(60, 460), AutoSize = true, Cursor = Cursors.Hand };
-            lnkToSignup.Click += (s, e) => ShowSignupView();
-            loginContainer.Controls.Add(lnkToSignup);
-        }
-
-        private void BuildSignupView()
-        {
-            signupContainer = new Panel { Size = rightPanel.Size, Location = new Point(0, 0), Visible = false };
-            rightPanel.Controls.Add(signupContainer);
-
-            AddHeader(signupContainer, "Create Account", "Join the TradeVision platform");
-
-            txtNewId = CreateInput(signupContainer, "USER ID", 140, "Choose an ID");
-            txtNewName = CreateInput(signupContainer, "NAME", 210, "Your full name");
-            txtNewPass = CreateInput(signupContainer, "PASSWORD", 280, "••••••", true);
-            txtConfirmPass = CreateInput(signupContainer, "CONFIRM PASSWORD", 350, "••••••", true);
-
-            Button btnSignup = new Button { Text = "CREATE ACCOUNT", Size = new Size(400, 45), Location = new Point(60, 420), BackColor = Color.FromArgb(0, 120, 215), FlatStyle = FlatStyle.Flat, ForeColor = Color.White };
-            btnSignup.Click += SignupButton_Click;
-            signupContainer.Controls.Add(btnSignup);
-
-            Label lnkToLogin = new Label { Text = "Already have an account? Login", ForeColor = Color.Gray, Location = new Point(60, 480), AutoSize = true, Cursor = Cursors.Hand };
-            lnkToLogin.Click += (s, e) => ShowLoginView();
-            signupContainer.Controls.Add(lnkToLogin);
-        }
-
-        // --- Logic Methods ---
-
-        private void ShowLoginView() { loginContainer.Visible = true; signupContainer.Visible = false; }
-        private void ShowSignupView() { loginContainer.Visible = false; signupContainer.Visible = true; }
-
-        private void SignupButton_Click(object sender, EventArgs e)
-        {
-            if (txtNewPass.Text != txtConfirmPass.Text)
+            return new Label
             {
-                MessageBox.Show("Passwords do not match!"); return;
+                Text = text,
+                Location = new Point(x, y),
+                Font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular),
+                ForeColor = color,
+                AutoSize = true
+            };
+        }
+
+        Panel CreateInput(int x, int y, string placeholder, string icon, bool isPassword, out TextBox txt)
+        {
+            Panel panel = new Panel
+            {
+                Size = new Size(400, 42),
+                Location = new Point(x, y),
+                BackColor = Color.FromArgb(12, 22, 40)
+            };
+            panel.Paint += InputPanel_Paint;
+
+            Label ic = new Label
+            {
+                Text = icon,
+                Location = new Point(12, 10),
+                Font = new Font("Segoe UI", 12),
+                ForeColor = Color.FromArgb(0, 180, 80),
+                AutoSize = true
+            };
+
+            txt = new TextBox
+            {
+                BorderStyle = BorderStyle.None,
+                Location = new Point(44, 10),
+                Size = new Size(330, 28),
+                Font = new Font("Segoe UI", 11),
+                ForeColor = Color.White,
+                BackColor = panel.BackColor,
+                PlaceholderText = placeholder
+            };
+
+            if (isPassword) txt.PasswordChar = '●';
+
+            panel.Controls.Add(ic);
+            panel.Controls.Add(txt);
+
+            return panel;
+        }
+
+        Panel CreateButton(string text, int x, int y)
+        {
+            Panel btn = new Panel
+            {
+                Size = new Size(400, 44),
+                Location = new Point(x, y),
+                Cursor = Cursors.Hand,
+                BackColor = Color.FromArgb(0, 200, 85)
+            };
+
+            btn.Paint += LoginButton_Paint;
+            btn.Click += LoginButton_Click;
+
+            Label lbl = new Label
+            {
+                Text = text,
+                Font = new Font("Segoe UI", 11, FontStyle.Bold),
+                ForeColor = Color.FromArgb(5, 14, 26),
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Cursor = Cursors.Hand
+            };
+
+            lbl.Click += LoginButton_Click;
+
+            btn.Controls.Add(lbl);
+            return btn;
+        }
+
+        // ---------- LEFT PANEL ----------
+        void BuildLeftPanel()
+        {
+            leftPanel = new Panel
+            {
+                Size = new Size(370, 540),
+                BackColor = Color.FromArgb(6, 16, 32)
+            };
+            leftPanel.Paint += LeftPanel_Paint;
+            Controls.Add(leftPanel);
+
+            Panel logoBox = new Panel
+            {
+                Size = new Size(42, 42),
+                Location = new Point(36, 36)
+            };
+            logoBox.Paint += LogoBox_Paint;
+            leftPanel.Controls.Add(logoBox);
+
+            leftPanel.Controls.Add(CreateLabel("TRADE VISION", 90, 40, 13, Color.White, true));
+            leftPanel.Controls.Add(CreateLabel("STOCK INTELLIGENCE PLATFORM", 90, 62, 7, Color.FromArgb(0, 180, 80)));
+
+            Panel chart = new Panel
+            {
+                Size = new Size(300, 160),
+                Location = new Point(36, 120)
+            };
+            chart.Paint += ChartPanel_Paint;
+            leftPanel.Controls.Add(chart);
+
+            leftPanel.Controls.Add(CreateLabel("——  AI-POWERED", 36, 310, 8, Color.FromArgb(0, 255, 136), true));
+            leftPanel.Controls.Add(CreateLabel("Trade Smarter.", 36, 332, 20, Color.White, true));
+            leftPanel.Controls.Add(CreateLabel("Not Harder.", 36, 362, 20, Color.FromArgb(0, 255, 136), true));
+            leftPanel.Controls.Add(CreateLabel("Real-time insights & advanced analytics.", 36, 400, 9, Color.FromArgb(100, 180, 130)));
+        }
+
+        // ---------- RIGHT PANEL ----------
+        void BuildRightPanel()
+        {
+            rightPanel = new Panel
+            {
+                Size = new Size(528, 540),
+                Location = new Point(370, 0),
+                BackColor = Color.FromArgb(7, 13, 26)
+            };
+            rightPanel.Paint += RightPanel_Paint;
+            Controls.Add(rightPanel);
+
+            rightPanel.Controls.Add(CreateLabel("SECURE ACCESS", 60, 48, 8, Color.FromArgb(0, 255, 136), true));
+            rightPanel.Controls.Add(CreateLabel("Welcome Back", 57, 68, 26, Color.White, true));
+            rightPanel.Controls.Add(CreateLabel("Sign in to your TradeVision dashboard", 60, 108, 9, Color.FromArgb(100, 150, 120)));
+
+            rightPanel.Controls.Add(CreateLabel("EMAIL ADDRESS", 60, 152, 8, Color.FromArgb(0, 255, 136), true));
+            rightPanel.Controls.Add(CreateInput(60, 172, "trader@example.com", "✉", false, out txtEmail));
+
+            rightPanel.Controls.Add(CreateLabel("PASSWORD", 60, 232, 8, Color.FromArgb(0, 255, 136), true));
+            rightPanel.Controls.Add(CreateInput(60, 252, "Enter your password", "🔒", true, out txtPassword));
+
+            rightPanel.Controls.Add(CreateButton("▶   ACCESS DASHBOARD", 60, 350));
+        }
+
+        // ---------- LOGIN — FIXED NAVIGATION ----------
+        void LoginButton_Click(object s, EventArgs e)
+        {
+            string email = txtEmail.Text.Trim();
+            string password = txtPassword.Text.Trim();
+
+            // Empty field check
+            if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(password))
+            {
+                MessageBox.Show("Please enter your email and password.",
+                    "TradeVision", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
             }
 
-            using (MySqlConnection con = new MySqlConnection(connectionString))
+            // Credentials check
+            if (email == "admin" && password == "1234")
             {
-                try
-                {
-                    con.Open();
-                    // Check if ID exists
-                    string check = "SELECT COUNT(*) FROM Users WHERE Id=@id";
-                    MySqlCommand checkCmd = new MySqlCommand(check, con);
-                    checkCmd.Parameters.AddWithValue("@id", txtNewId.Text);
-                    if (Convert.ToInt32(checkCmd.ExecuteScalar()) > 0)
-                    {
-                        MessageBox.Show("ID already taken!"); return;
-                    }
+                Form2 dashboard = new Form2();
 
-                    // Insert User
-                    string query = "INSERT INTO Users (Id, Username, Password) VALUES (@id, @name, @pass)";
-                    MySqlCommand cmd = new MySqlCommand(query, con);
-                    cmd.Parameters.AddWithValue("@id", txtNewId.Text);
-                    cmd.Parameters.AddWithValue("@name", txtNewName.Text);
-                    cmd.Parameters.AddWithValue("@pass", txtNewPass.Text);
-                    cmd.ExecuteNonQuery();
+                // Jab dashboard band ho to poora app band ho
+                dashboard.FormClosed += (sender, args) => Application.Exit();
 
-                    MessageBox.Show("Account Created! Please Login.");
-                    ShowLoginView();
-                }
-                catch (Exception ex) { MessageBox.Show("Error: " + ex.Message); }
+                dashboard.Show();
+                this.Hide(); // Login form hide karo
+            }
+            else
+            {
+                MessageBox.Show("Invalid email or password. Please try again.",
+                    "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Error);
+
+                txtPassword.Clear();
+                txtPassword.Focus();
             }
         }
 
-        private void LoginButton_Click(object sender, EventArgs e)
+        // ---------- PAINT ----------
+        void LeftPanel_Paint(object s, PaintEventArgs e)
         {
-            using (MySqlConnection con = new MySqlConnection(connectionString))
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            using (Pen p = new Pen(Color.FromArgb(15, 0, 255, 136)))
             {
-                try
-                {
-                    con.Open();
-                    string query = "SELECT COUNT(*) FROM Users WHERE Id=@id AND Username=@name AND Password=@pass";
-                    MySqlCommand cmd = new MySqlCommand(query, con);
-                    cmd.Parameters.AddWithValue("@id", txtId.Text);
-                    cmd.Parameters.AddWithValue("@name", txtName.Text);
-                    cmd.Parameters.AddWithValue("@pass", txtPass.Text);
-
-                    if (Convert.ToInt32(cmd.ExecuteScalar()) > 0)
-                        MessageBox.Show("Welcome " + txtName.Text);
-                    else
-                        MessageBox.Show("Invalid Credentials");
-                }
-                catch (Exception ex) { MessageBox.Show("Error: " + ex.Message); }
+                g.DrawEllipse(p, 180, -80, 280, 280);
+                g.DrawEllipse(p, -60, 340, 180, 180);
             }
+
+            using (Pen p = new Pen(Color.FromArgb(13, 32, 64)))
+                g.DrawLine(p, 369, 0, 369, 540);
         }
 
-        // --- UI Helper Methods ---
-
-        private void AddHeader(Panel p, string title, string sub)
+        void LogoBox_Paint(object s, PaintEventArgs e)
         {
-            Label lblTitle = new Label { Text = title, Font = new Font("Segoe UI", 22, FontStyle.Bold), ForeColor = Color.White, Location = new Point(55, 40), AutoSize = true };
-            Label lblSub = new Label { Text = sub, ForeColor = Color.Gray, Location = new Point(60, 85), AutoSize = true };
-            p.Controls.Add(lblTitle); p.Controls.Add(lblSub);
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            using (var b = new LinearGradientBrush(new Point(0, 0), new Point(42, 42),
+                Color.FromArgb(0, 180, 70), Color.FromArgb(0, 255, 136)))
+            {
+                var path = RoundedRect(new Rectangle(0, 0, 42, 42), 10);
+                g.FillPath(b, path);
+            }
+
+            g.DrawString("📈", new Font("Segoe UI", 14), Brushes.White, 8, 8);
         }
 
-        private TextBox CreateInput(Panel p, string labelText, int y, string placeholder, bool isPass = false)
+        void ChartPanel_Paint(object s, PaintEventArgs e)
         {
-            Label lbl = new Label { Text = labelText, ForeColor = Color.FromArgb(0, 255, 136), Location = new Point(60, y), AutoSize = true, Font = new Font("Segoe UI", 8, FontStyle.Bold) };
-            Panel pan = new Panel { Size = new Size(400, 35), Location = new Point(60, y + 20), BackColor = Color.FromArgb(12, 22, 40) };
-            TextBox txt = new TextBox { BorderStyle = BorderStyle.None, BackColor = Color.FromArgb(12, 22, 40), ForeColor = Color.White, Location = new Point(10, 8), Size = new Size(380, 20), PlaceholderText = placeholder };
-            if (isPass) txt.PasswordChar = '●';
-            pan.Controls.Add(txt); p.Controls.Add(lbl); p.Controls.Add(pan);
-            return txt;
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            Point[] pts = {
+                new Point(0,120), new Point(40,100), new Point(70,115),
+                new Point(100,80), new Point(130,55), new Point(160,65),
+                new Point(190,35), new Point(220,45), new Point(255,20),
+                new Point(300,10)
+            };
+
+            using (Pen p = new Pen(Color.FromArgb(0, 255, 136), 2))
+                g.DrawLines(p, pts);
+        }
+
+        void InputPanel_Paint(object s, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            var p = (Panel)s;
+            var rect = new Rectangle(0, 0, p.Width - 1, p.Height - 1);
+
+            using (var path = RoundedRect(rect, 8))
+            using (var pen = new Pen(Color.FromArgb(0, 255, 136, 30)))
+                g.DrawPath(pen, path);
+        }
+
+        void LoginButton_Paint(object s, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            var p = (Panel)s;
+
+            using (var b = new LinearGradientBrush(new Point(0, 0), new Point(p.Width, 0),
+                Color.FromArgb(0, 170, 70), Color.FromArgb(0, 255, 136)))
+            using (var path = RoundedRect(new Rectangle(0, 0, p.Width, p.Height), 8))
+                g.FillPath(b, path);
+        }
+
+        void RightPanel_Paint(object s, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            using (Pen p = new Pen(Color.FromArgb(0, 255, 136, 40)))
+                g.DrawLine(p, 0, 538, 528, 538);
+        }
+
+        GraphicsPath RoundedRect(Rectangle r, int rad)
+        {
+            GraphicsPath path = new GraphicsPath();
+            path.AddArc(r.X, r.Y, rad * 2, rad * 2, 180, 90);
+            path.AddArc(r.Right - rad * 2, r.Y, rad * 2, rad * 2, 270, 90);
+            path.AddArc(r.Right - rad * 2, r.Bottom - rad * 2, rad * 2, rad * 2, 0, 90);
+            path.AddArc(r.X, r.Bottom - rad * 2, rad * 2, rad * 2, 90, 90);
+            path.CloseFigure();
+            return path;
         }
     }
 }

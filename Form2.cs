@@ -1,239 +1,941 @@
 ﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Linq;
+using System.Net.Http;
+using System.Threading.Tasks;
 using System.Windows.Forms;
+using Newtonsoft.Json.Linq;
 
 namespace oop
 {
     public partial class Form2 : Form
     {
-        // ... (Keep all your existing private variables here) ...
+        // ─── Panels ───────────────────────────────────────────────────────────
+        private Panel sidePanel, mainPanel;
+        private Panel predView, portView, chartView;
+
+        // ─── Side controls ────────────────────────────────────────────────────
+        private ComboBox companyDropdown;
+        private Button btnPred, btnPort, btnChart, btnRun;
+
+        // ─── Header ───────────────────────────────────────────────────────────
+        private Label mainTitle, statusBadge;
+
+        // ─── Prediction view ──────────────────────────────────────────────────
+        private DataGridView predGrid;
+        private Label predStatus;
+        private Panel loadingOverlay;
+        private Label loadingLabel;
+        private System.Windows.Forms.Timer dotTimer;
+        private int dotCount = 0;
+
+        // ─── Chart ────────────────────────────────────────────────────────────
+        private Panel chartCanvas;
+        private Label chartMsg;
+        private double[] lastPrices = new double[0];
+        private bool lastBullish = true;
+        private string lastTicker = "";
+
+        // ─── Ticker tape ──────────────────────────────────────────────────────
         private Panel tickerPanel;
         private Label tickerLabel;
         private System.Windows.Forms.Timer tickerTimer;
-        private int tickerOffset = 0;
-        private string tickerText = "  AAPL  $182.45  ▲+1.2%        GOOGL  $141.20  ▼-0.8%        TSLA  $248.90  ▲+3.5%        MSFT  $378.60  ▲+0.9%        AMZN  $185.30  ▼-1.1%        NVDA  $875.40  ▲+5.2%        META  $505.10  ▲+2.1%        NFLX  $628.70  ▼-0.5%        ";
+        private int tickerX = 0;
+        private string tickerText = "  AAPL  $269.82  ▲+1.2%        GOOGL  $142.10  ▼-0.8%        TSLA  $251.10  ▲+3.5%        MSFT  $380.20  ▲+0.9%        AMZN  $187.40  ▼-1.1%        NVDA  $878.50  ▲+5.2%        ";
 
-        private System.Windows.Forms.Timer blinkTimer;
-        private bool blinkState = true;
-        private Label liveDotLabel;
-        private Panel sidePanel;
-        private Panel mainPanel;
-        private ComboBox companyDropdown;
-        private Label priceLabel;
-        private Label priceChangeLabel;
-        private Label companyNameLabel;
-        private Panel chartPanel;
-        private Label[] statValues = new Label[4];
+        // ─── HTTP ─────────────────────────────────────────────────────────────
+        private static readonly HttpClient http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
 
-        // NEW: Investment Controls
-        private Panel investOverlay;
-        private TextBox investInput;
-        private ComboBox investTypeDropdown;
-
-        private string[] companies = { "Apple Inc.  —  AAPL", "Google LLC  —  GOOGL", "Tesla Inc.  —  TSLA", "Microsoft  —  MSFT", "Amazon  —  AMZN", "NVIDIA  —  NVDA", "Meta  —  META", "Netflix  —  NFLX" };
-        private string[] prices = { "$189.40", "$141.20", "$248.90", "$378.60", "$185.30", "$875.40", "$505.10", "$628.70" };
-        private string[] changes = { "▲ +2.34% today", "▼ -0.8% today", "▲ +3.5% today", "▲ +0.9% today", "▼ -1.1% today", "▲ +5.2% today", "▲ +2.1% today", "▼ -0.5% today" };
-        private string[] trends = { "↑ Bullish", "↓ Bearish", "↑ Bullish", "↑ Bullish", "↓ Bearish", "↑ Strong Buy", "↑ Bullish", "↓ Bearish" };
-        private string[] accuracy = { "94.2%", "91.8%", "88.5%", "95.1%", "90.3%", "96.7%", "93.4%", "89.2%" };
-        private string[] conf = { "High", "Medium", "High", "Very High", "Medium", "Very High", "High", "Medium" };
-        private string[] risk = { "Medium", "High", "High", "Low", "Medium", "Medium", "Low", "High" };
-
-        private int[][] chartData = {
-            new int[]{ 120,100,115,80,55,65,35,45,20,10 },
-            new int[]{ 60,80,70,90,85,100,95,110,105,120 },
-            new int[]{ 100,90,110,70,50,60,30,40,15,5 },
-            new int[]{ 130,110,120,90,70,75,50,55,30,15 },
-            new int[]{ 80,95,85,100,110,105,120,115,125,130 },
-            new int[]{ 140,120,130,100,75,80,50,55,25,10 },
-            new int[]{ 110,95,105,80,60,70,40,48,22,8 },
-            new int[]{ 70,85,75,95,100,110,105,115,120,130 }
+        // ─── Data ─────────────────────────────────────────────────────────────
+        private string[] companies = {
+            "Apple Inc.  —  AAPL",
+            "Google LLC  —  GOOGL",
+            "Tesla Inc.  —  TSLA",
+            "Microsoft  —  MSFT",
+            "Amazon  —  AMZN",
+            "NVIDIA  —  NVDA"
         };
+        private string[] tickers = { "AAPL", "GOOGL", "TSLA", "MSFT", "AMZN", "NVDA" };
+        private string[] modelAcc = { "94.2%", "91.8%", "88.5%", "95.1%", "90.3%", "96.7%" };
+        private string[] modelConf = { "High", "Medium", "High", "Very High", "Medium", "Very High" };
 
+        // ─────────────────────────────────────────────────────────────────────
         public Form2()
         {
-            this.Text = "TradeVision — AI Stock Intelligence Dashboard";
-            this.FormBorderStyle = FormBorderStyle.None;
+            this.Text = "TradeVision  —  AI Stock Intelligence Terminal";
             this.WindowState = FormWindowState.Maximized;
-            this.StartPosition = FormStartPosition.CenterScreen;
-            this.BackColor = Color.FromArgb(5, 10, 20);
+            this.FormBorderStyle = FormBorderStyle.None;
+            this.BackColor = Color.FromArgb(7, 9, 18);
             this.KeyPreview = true;
             this.KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) this.Close(); };
 
-            BuildTicker();
+            BuildTickerTape();
             BuildSidePanel();
             BuildMainPanel();
-            BuildInvestOverlay(); // Initialize the hidden investment window
-            StartTimers();
+            BuildPredView();
+            BuildPortView();
+            BuildChartView();
+            BuildLoadingOverlay();
+            StartTicker();
+
+            ShowView("pred");
         }
 
+        // ═══════════════════════════════════════════════════════════════════
+        //  TICKER TAPE
+        // ═══════════════════════════════════════════════════════════════════
+        private void BuildTickerTape()
+        {
+            tickerPanel = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 28,
+                BackColor = Color.FromArgb(4, 6, 14)
+            };
+            this.Controls.Add(tickerPanel);
+
+            tickerLabel = new Label
+            {
+                Text = tickerText + tickerText,
+                Font = new Font("Consolas", 8.5f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(0, 220, 110),
+                AutoSize = true,
+                Location = new Point(0, 6),
+                BackColor = Color.Transparent
+            };
+            tickerPanel.Controls.Add(tickerLabel);
+        }
+
+        private void StartTicker()
+        {
+            tickerTimer = new System.Windows.Forms.Timer { Interval = 20 };
+            tickerTimer.Tick += (s, e) => {
+                tickerX -= 1;
+                if (Math.Abs(tickerX) >= tickerLabel.Width / 2) tickerX = 0;
+                tickerLabel.Location = new Point(tickerX, 6);
+            };
+            tickerTimer.Start();
+        }
+
+        // ═══════════════════════════════════════════════════════════════════
+        //  SIDE PANEL
+        // ═══════════════════════════════════════════════════════════════════
         private void BuildSidePanel()
         {
-            sidePanel = new Panel();
-            sidePanel.Width = 300;
-            sidePanel.Dock = DockStyle.Left;
-            sidePanel.BackColor = Color.FromArgb(4, 10, 22);
-            sidePanel.Paint += SidePanel_Paint;
+            sidePanel = new Panel
+            {
+                Width = 260,
+                Dock = DockStyle.Left,
+                BackColor = Color.FromArgb(10, 13, 26)
+            };
+            sidePanel.Paint += (s, e) => {
+                var g = e.Graphics;
+                // Right border glow
+                using (var pen = new Pen(Color.FromArgb(0, 255, 136, 40), 1))
+                    g.DrawLine(pen, 259, 0, 259, sidePanel.Height);
+            };
             this.Controls.Add(sidePanel);
 
-            // ... (Keep Logo, Divider, Company Selection, Run Button code) ...
-            // [EXISTING CODE FOR LOGO AND DROP DOWN]
-            Panel logoArea = new Panel { Size = new Size(300, 80), Location = new Point(0, 32), BackColor = Color.Transparent };
-            logoArea.Paint += (s, e) => {
-                var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-                using (var b = new LinearGradientBrush(new Point(24, 20), new Point(64, 60), Color.FromArgb(0, 180, 70), Color.FromArgb(0, 255, 136)))
-                using (var path = RoundedRect(new Rectangle(24, 20, 42, 42), 10)) g.FillPath(b, path);
-                g.DrawString("📈", new Font("Segoe UI", 16), Brushes.White, 30, 25);
-                using (var bw = new SolidBrush(Color.White)) g.DrawString("Trade", new Font("Segoe UI", 18, FontStyle.Bold), bw, 76, 22);
-                using (var bg = new SolidBrush(Color.FromArgb(0, 255, 136))) g.DrawString("Vision", new Font("Segoe UI", 18, FontStyle.Bold), bg, 149, 22);
+            // ── Logo ──
+            Panel logoPanel = new Panel
+            {
+                Size = new Size(260, 70),
+                Location = new Point(0, 0),
+                BackColor = Color.FromArgb(6, 9, 20)
             };
-            sidePanel.Controls.Add(logoArea);
+            logoPanel.Paint += (s, e) => {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                // Green square icon
+                using (var b = new LinearGradientBrush(new Point(18, 16), new Point(50, 48),
+                    Color.FromArgb(0, 180, 70), Color.FromArgb(0, 255, 136)))
+                using (var path = MakeRoundRect(new Rectangle(18, 16, 36, 36), 8))
+                    g.FillPath(b, path);
+                g.DrawString("📈", new Font("Segoe UI Emoji", 13f), Brushes.White, 22, 18);
+                using (var bw = new SolidBrush(Color.White))
+                    g.DrawString("Trade", new Font("Segoe UI", 14f, FontStyle.Bold), bw, 62, 20);
+                using (var bg = new SolidBrush(Color.FromArgb(0, 255, 136)))
+                    g.DrawString("Vision", new Font("Segoe UI", 14f, FontStyle.Bold), bg, 120, 20);
+                g.DrawString("AI Terminal", new Font("Segoe UI", 7.5f), new SolidBrush(Color.FromArgb(60, 180, 100)), 64, 40);
+            };
+            sidePanel.Controls.Add(logoPanel);
 
-            AddDivider(sidePanel, 20, 112, 260);
-            sidePanel.Controls.Add(MakeLabel("STEP 01  —  SELECT COMPANY", 24, 124, 7.5f, Color.FromArgb(0, 180, 90), true));
+            // Bottom border of logo
+            sidePanel.Controls.Add(new Panel { Size = new Size(260, 1), Location = new Point(0, 70), BackColor = Color.FromArgb(0, 255, 136, 20) });
 
-            companyDropdown = new ComboBox { Size = new Size(252, 38), Location = new Point(24, 172), Font = new Font("Segoe UI", 10.5f), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(10, 22, 42), ForeColor = Color.White, DropDownStyle = ComboBoxStyle.DropDownList };
+            // ── Nav ──
+            sidePanel.Controls.Add(SideLabel("NAVIGATION", 86));
+            btnPred = NavBtn("📊   Prediction", 106, () => ShowView("pred"));
+            btnPort = NavBtn("💼   Portfolio", 150, () => ShowView("port"));
+            btnChart = NavBtn("📈   Charts", 194, () => ShowView("chart"));
+            sidePanel.Controls.Add(btnPred);
+            sidePanel.Controls.Add(btnPort);
+            sidePanel.Controls.Add(btnChart);
+
+            sidePanel.Controls.Add(new Panel { Size = new Size(224, 1), Location = new Point(18, 244), BackColor = Color.FromArgb(0, 255, 136, 20) });
+
+            // ── Company select ──
+            sidePanel.Controls.Add(SideLabel("SELECT COMPANY", 256));
+
+            companyDropdown = new ComboBox
+            {
+                Location = new Point(18, 276),
+                Width = 224,
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = Color.FromArgb(12, 16, 32),
+                ForeColor = Color.FromArgb(180, 200, 220),
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 9.5f)
+            };
             companyDropdown.Items.AddRange(companies);
             companyDropdown.SelectedIndex = 0;
-            companyDropdown.SelectedIndexChanged += OnCompanyChanged;
             sidePanel.Controls.Add(companyDropdown);
 
-            Panel runBtn = new Panel { Size = new Size(252, 46), Location = new Point(24, 220), Cursor = Cursors.Hand };
-            runBtn.Paint += (s, e) => {
+            sidePanel.Controls.Add(new Panel { Size = new Size(224, 1), Location = new Point(18, 316), BackColor = Color.FromArgb(0, 255, 136, 20) });
+            sidePanel.Controls.Add(SideLabel("AI PREDICTION ENGINE", 326));
+
+            // ── Run button ──
+            btnRun = new Button
+            {
+                Location = new Point(18, 346),
+                Size = new Size(224, 48),
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(4, 12, 8),
+                BackColor = Color.FromArgb(0, 210, 100),
+                Text = "⚡   RUN AI MODEL",
+                Cursor = Cursors.Hand
+            };
+            btnRun.FlatAppearance.BorderSize = 0;
+            btnRun.Paint += (s, e) => {
                 var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-                using (var b = new LinearGradientBrush(new Point(0, 0), new Point(252, 0), Color.FromArgb(0, 155, 60), Color.FromArgb(0, 255, 136)))
-                using (var path = RoundedRect(new Rectangle(0, 0, 252, 46), 10)) g.FillPath(b, path);
+                using (var b = new LinearGradientBrush(new Point(0, 0), new Point(224, 0),
+                    Color.FromArgb(0, 160, 70), Color.FromArgb(0, 240, 120)))
+                using (var path = MakeRoundRect(new Rectangle(0, 0, btnRun.Width - 1, btnRun.Height - 1), 8))
+                    g.FillPath(b, path);
+                using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                    g.DrawString(btnRun.Text, btnRun.Font, new SolidBrush(Color.FromArgb(4, 12, 8)), new RectangleF(0, 0, btnRun.Width, btnRun.Height), sf);
+                 // prevent default paint
             };
-            Label runLbl = new Label { Text = "⚡  RUN PREDICTION", Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = Color.FromArgb(3, 10, 20), Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand };
-            runBtn.Controls.Add(runLbl);
-            sidePanel.Controls.Add(runBtn);
+            btnRun.Click += async (s, e) => await RunPrediction();
+            sidePanel.Controls.Add(btnRun);
 
-            // UPDATED NAV ITEMS (Added "Invest")
-            string[] navIcons = { "▣", "💰", "◈", "◉", "◎", "✖" };
-            string[] navLabels = { "Dashboard", "Invest Now", "Live Charts", "Alerts", "Settings", "Exit Dashboard" };
-
-            for (int i = 0; i < navLabels.Length; i++)
+            // ── Exit ──
+            Button exit = new Button
             {
-                Panel navRow = new Panel { Size = new Size(260, 42), Location = new Point(20, 294 + i * 50), Cursor = Cursors.Hand, Tag = navLabels[i] };
-                navRow.Click += NavItem_Click;
-
-                Label iconLbl = MakeLabel(navIcons[i], 14, 12, 11f, Color.FromArgb(100, 150, 120), true);
-                Label textLbl = MakeLabel(navLabels[i], 45, 12, 10f, Color.FromArgb(100, 150, 120), false);
-
-                // Highlight Dashboard as default
-                if (i == 0) { textLbl.ForeColor = Color.FromArgb(0, 255, 136); iconLbl.ForeColor = Color.FromArgb(0, 255, 136); }
-
-                navRow.Controls.Add(iconLbl);
-                navRow.Controls.Add(textLbl);
-                sidePanel.Controls.Add(navRow);
-
-                // Pass click to panel
-                iconLbl.Click += (s, e) => NavItem_Click(navRow, e);
-                textLbl.Click += (s, e) => NavItem_Click(navRow, e);
-            }
+                Location = new Point(18, 420),
+                Size = new Size(224, 36),
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 9f),
+                ForeColor = Color.FromArgb(100, 120, 140),
+                BackColor = Color.Transparent,
+                Text = "✖   Exit Dashboard",
+                Cursor = Cursors.Hand,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(8, 0, 0, 0)
+            };
+            exit.FlatAppearance.BorderSize = 0;
+            exit.Click += (s, e) => Application.Exit();
+            sidePanel.Controls.Add(exit);
         }
 
-        // NEW: Investment Overlay Logic
-        private void BuildInvestOverlay()
+        private Label SideLabel(string text, int y) => new Label
         {
-            investOverlay = new Panel();
-            investOverlay.Size = new Size(400, 300);
-            investOverlay.BackColor = Color.FromArgb(15, 25, 45);
-            investOverlay.Visible = false;
+            Text = text,
+            ForeColor = Color.FromArgb(50, 70, 90),
+            Font = new Font("Segoe UI", 7f, FontStyle.Bold),
+            Location = new Point(20, y),
+            AutoSize = true,
+            BackColor = Color.Transparent
+        };
 
-            // Simple Border Paint
-            investOverlay.Paint += (s, e) => {
-                using (Pen p = new Pen(Color.FromArgb(0, 255, 136), 2))
-                    e.Graphics.DrawRectangle(p, 0, 0, investOverlay.Width - 1, investOverlay.Height - 1);
-            };
-
-            Label title = MakeLabel("CONFIRM INVESTMENT", 20, 20, 14f, Color.White, true);
-
-            investTypeDropdown = new ComboBox
-            {
-                Location = new Point(20, 70),
-                Size = new Size(360, 30),
-                BackColor = Color.FromArgb(10, 20, 35),
-                ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat,
-                DropDownStyle = ComboBoxStyle.DropDownList
-            };
-            investTypeDropdown.Items.AddRange(new string[] { "Invest by Amount ($)", "Invest by Number of Shares" });
-            investTypeDropdown.SelectedIndex = 0;
-
-            investInput = new TextBox
-            {
-                Location = new Point(20, 120),
-                Size = new Size(360, 40),
-                BackColor = Color.FromArgb(10, 20, 35),
-                ForeColor = Color.FromArgb(0, 255, 136),
-                Font = new Font("Segoe UI", 14f, FontStyle.Bold),
-                BorderStyle = BorderStyle.FixedSingle
-            };
-
-            Button btnBuy = new Button
-            {
-                Text = "CONFIRM PURCHASE",
-                Location = new Point(20, 190),
-                Size = new Size(360, 50),
-                BackColor = Color.FromArgb(0, 180, 90),
-                ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", 10f, FontStyle.Bold)
-            };
-            btnBuy.Click += (s, e) => {
-                string unit = investTypeDropdown.SelectedIndex == 0 ? "$" : "shares of";
-                MessageBox.Show($"Successfully invested {investInput.Text} {unit} {companyDropdown.SelectedItem.ToString()}!", "Trade Success");
-                investOverlay.Visible = false;
-            };
-
-            Button btnCancel = new Button
-            {
-                Text = "Cancel",
-                Location = new Point(160, 250),
-                Size = new Size(80, 30),
-                ForeColor = Color.Gray,
-                FlatStyle = FlatStyle.Flat,
-                FlatAppearance = { BorderSize = 0 }
-            };
-            btnCancel.Click += (s, e) => investOverlay.Visible = false;
-
-            investOverlay.Controls.Add(title);
-            investOverlay.Controls.Add(investTypeDropdown);
-            investOverlay.Controls.Add(investInput);
-            investOverlay.Controls.Add(btnBuy);
-            investOverlay.Controls.Add(btnCancel);
-
-            this.Controls.Add(investOverlay);
-            investOverlay.BringToFront();
-        }
-
-        private void NavItem_Click(object sender, EventArgs e)
+        private Button NavBtn(string text, int y, Action onClick)
         {
-            string menu = ((Panel)sender).Tag.ToString();
+            var b = new Button
+            {
+                Text = text,
+                Location = new Point(0, y),
+                Size = new Size(260, 38),
+                FlatStyle = FlatStyle.Flat,
+                ForeColor = Color.FromArgb(100, 130, 160),
+                BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(22, 0, 0, 0),
+                Cursor = Cursors.Hand
+            };
+            b.FlatAppearance.BorderSize = 0;
+            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(15, 22, 44);
+            b.Click += (s, e) => onClick();
+            return b;
+        }
 
-            if (menu == "Invest Now")
+        private void SetNavActive(Button active)
+        {
+            foreach (var b in new[] { btnPred, btnPort, btnChart })
             {
-                investOverlay.Location = new Point((this.Width - investOverlay.Width) / 2, (this.Height - investOverlay.Height) / 2);
-                investOverlay.Visible = true;
-                investOverlay.BringToFront();
-                investInput.Focus();
+                b.ForeColor = Color.FromArgb(100, 130, 160);
+                b.BackColor = Color.Transparent;
             }
-            else if (menu == "Exit Dashboard")
+            active.ForeColor = Color.FromArgb(0, 255, 136);
+            active.BackColor = Color.FromArgb(0, 255, 136, 12);
+        }
+
+        // ═══════════════════════════════════════════════════════════════════
+        //  MAIN PANEL
+        // ═══════════════════════════════════════════════════════════════════
+        private void BuildMainPanel()
+        {
+            mainPanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(7, 9, 18) };
+            this.Controls.Add(mainPanel);
+            mainPanel.BringToFront();
+
+            // Header
+            Panel header = new Panel
             {
-                Application.Exit(); // closes entire app
+                Dock = DockStyle.Top,
+                Height = 58,
+                BackColor = Color.FromArgb(9, 12, 24)
+            };
+            header.Paint += (s, e) => {
+                e.Graphics.DrawLine(new Pen(Color.FromArgb(0, 255, 136, 30), 1), 0, 57, header.Width, 57);
+            };
+            mainPanel.Controls.Add(header);
+
+            mainTitle = new Label
+            {
+                Text = "AI Prediction Engine",
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 16f, FontStyle.Bold),
+                Location = new Point(24, 13),
+                AutoSize = true,
+                BackColor = Color.Transparent
+            };
+            header.Controls.Add(mainTitle);
+
+            statusBadge = new Label
+            {
+                Text = "● READY",
+                ForeColor = Color.FromArgb(0, 200, 100),
+                BackColor = Color.FromArgb(0, 40, 20),
+                Font = new Font("Segoe UI", 8f, FontStyle.Bold),
+                Location = new Point(270, 19),
+                AutoSize = true,
+                Padding = new Padding(8, 4, 8, 4)
+            };
+            header.Controls.Add(statusBadge);
+        }
+
+        // ═══════════════════════════════════════════════════════════════════
+        //  PREDICTION VIEW
+        // ═══════════════════════════════════════════════════════════════════
+        private void BuildPredView()
+        {
+            predView = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(7, 9, 18), Visible = false };
+            mainPanel.Controls.Add(predView);
+
+            // Status bar
+            predStatus = new Label
+            {
+                Text = "  Select a company and click  ⚡ RUN AI MODEL  to fetch live predictions from FastAPI",
+                ForeColor = Color.FromArgb(60, 90, 110),
+                Font = new Font("Segoe UI", 9f),
+                Dock = DockStyle.Top,
+                Height = 32,
+                TextAlign = ContentAlignment.MiddleLeft,
+                BackColor = Color.FromArgb(5, 8, 16)
+            };
+            predView.Controls.Add(predStatus);
+
+            // Grid
+            predGrid = new DataGridView
+            {
+                Dock = DockStyle.Fill,
+                BackgroundColor = Color.FromArgb(7, 9, 18),
+                ForeColor = Color.FromArgb(160, 180, 190),
+                GridColor = Color.FromArgb(12, 18, 30),
+                BorderStyle = BorderStyle.None,
+                RowHeadersVisible = false,
+                AllowUserToAddRows = false,
+                AllowUserToDeleteRows = false,
+                ReadOnly = true,
+                SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+                ScrollBars = ScrollBars.Vertical,
+                ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None,
+                EnableHeadersVisualStyles = false
+            };
+
+            // Header style
+            predGrid.ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle
+            {
+                BackColor = Color.FromArgb(8, 12, 26),
+                ForeColor = Color.FromArgb(0, 200, 100),
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                Alignment = DataGridViewContentAlignment.MiddleCenter,
+                SelectionBackColor = Color.FromArgb(8, 12, 26),
+                SelectionForeColor = Color.FromArgb(0, 200, 100),
+                Padding = new Padding(0, 4, 0, 4)
+            };
+            // Default rows
+            predGrid.DefaultCellStyle = new DataGridViewCellStyle
+            {
+                BackColor = Color.FromArgb(7, 9, 18),
+                ForeColor = Color.FromArgb(160, 185, 195),
+                SelectionBackColor = Color.FromArgb(12, 22, 42),
+                SelectionForeColor = Color.White,
+                Font = new Font("Segoe UI", 9f),
+                Alignment = DataGridViewContentAlignment.MiddleCenter,
+                Padding = new Padding(0, 4, 0, 4)
+            };
+            // Alternating rows
+            predGrid.AlternatingRowsDefaultCellStyle = new DataGridViewCellStyle
+            {
+                BackColor = Color.FromArgb(9, 12, 22),
+                ForeColor = Color.FromArgb(160, 185, 195),
+                SelectionBackColor = Color.FromArgb(12, 22, 42),
+                SelectionForeColor = Color.White,
+                Font = new Font("Segoe UI", 9f),
+                Alignment = DataGridViewContentAlignment.MiddleCenter
+            };
+
+            predGrid.ColumnHeadersHeight = 36;
+            predGrid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+            predGrid.RowTemplate.Height = 30;
+
+            predGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "num", HeaderText = "#", MinimumWidth = 44 });
+            predGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "date", HeaderText = "DATE", MinimumWidth = 160 });
+            predGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "price", HeaderText = "PREDICTED PRICE", MinimumWidth = 150 });
+            predGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "chg", HeaderText = "DAILY CHANGE", MinimumWidth = 180 });
+            predGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "sig", HeaderText = "SIGNAL", MinimumWidth = 120 });
+            predGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "sent", HeaderText = "SENTIMENT", MinimumWidth = 120 });
+            predGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "vol", HeaderText = "EST. VOLUME", MinimumWidth = 130 });
+
+            predGrid.CellPainting += PredGrid_CellPainting;
+
+            predView.Controls.Add(predGrid);
+            predGrid.BringToFront();
+        }
+
+        private void PredGrid_CellPainting(object sender, DataGridViewCellPaintingEventArgs e)
+        {
+            if (e.RowIndex < 0) return;
+
+            bool isUp = (predGrid.Rows[e.RowIndex].Tag as string) == "up";
+            int chgCol = predGrid.Columns["chg"].Index;
+            int sigCol = predGrid.Columns["sig"].Index;
+            int numCol = predGrid.Columns["num"].Index;
+
+            // Row number — dimmed
+            if (e.ColumnIndex == numCol)
+            {
+                e.PaintBackground(e.CellBounds, true);
+                using (var br = new SolidBrush(Color.FromArgb(45, 65, 80)))
+                {
+                    var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+                    e.Graphics.DrawString(e.Value?.ToString() ?? "", e.CellStyle.Font, br, e.CellBounds, fmt);
+                }
+                e.Handled = true;
+                return;
+            }
+
+            // Change + Signal — colored
+            if (e.ColumnIndex == chgCol || e.ColumnIndex == sigCol)
+            {
+                e.PaintBackground(e.CellBounds, true);
+                Color fg = isUp ? Color.FromArgb(0, 210, 100) : Color.FromArgb(255, 70, 80);
+                using (var br = new SolidBrush(fg))
+                {
+                    var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+                    e.Graphics.DrawString(e.Value?.ToString() ?? "", new Font("Segoe UI", 9f, FontStyle.Bold), br, e.CellBounds, fmt);
+                }
+                e.Handled = true;
             }
         }
 
-        // ... (Keep all your existing methods: BuildTicker, BuildMainPanel, ChartPanel_Paint, OnCompanyChanged, etc.) ...
-        // Ensure you include the helper methods like RoundedRect, MakeLabel, AddDivider from your original code.
-        private void BuildTicker() { tickerPanel = new Panel(); tickerPanel.Dock = DockStyle.Top; tickerPanel.Height = 32; tickerPanel.BackColor = Color.FromArgb(4, 8, 18); this.Controls.Add(tickerPanel); tickerLabel = new Label(); tickerLabel.Text = tickerText + tickerText; tickerLabel.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold); tickerLabel.ForeColor = Color.FromArgb(0, 220, 110); tickerLabel.AutoSize = true; tickerLabel.Location = new Point(0, 8); tickerPanel.Controls.Add(tickerLabel); }
-        private void BuildMainPanel() { mainPanel = new Panel(); mainPanel.Dock = DockStyle.Fill; mainPanel.BackColor = Color.FromArgb(5, 10, 20); this.Controls.Add(mainPanel); mainPanel.BringToFront(); Panel header = new Panel { Dock = DockStyle.Top, Height = 72, BackColor = Color.FromArgb(6, 13, 26) }; mainPanel.Controls.Add(header); companyNameLabel = MakeLabel("Apple Inc. — AAPL", 28, 18, 22f, Color.White, true); header.Controls.Add(companyNameLabel); }
-        private void StartTimers() { tickerTimer = new System.Windows.Forms.Timer { Interval = 25 }; tickerTimer.Tick += (s, e) => { tickerOffset -= 1; if (Math.Abs(tickerOffset) >= tickerLabel.Width / 2) tickerOffset = 0; tickerLabel.Location = new Point(tickerOffset, 8); }; tickerTimer.Start(); }
-        private Label MakeLabel(string text, int x, int y, float size, Color color, bool bold) { return new Label { Text = text, Location = new Point(x, y), Font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular), ForeColor = color, AutoSize = true, BackColor = Color.Transparent }; }
-        private void AddDivider(Panel parent, int x, int y, int width) { Panel div = new Panel { Size = new Size(width, 1), Location = new Point(x, y), BackColor = Color.FromArgb(0, 255, 136, 25) }; parent.Controls.Add(div); }
-        private GraphicsPath RoundedRect(Rectangle rect, int radius) { GraphicsPath path = new GraphicsPath(); path.AddArc(rect.X, rect.Y, radius * 2, radius * 2, 180, 90); path.AddArc(rect.Right - radius * 2, rect.Y, radius * 2, radius * 2, 270, 90); path.AddArc(rect.Right - radius * 2, rect.Bottom - radius * 2, radius * 2, radius * 2, 0, 90); path.AddArc(rect.X, rect.Bottom - radius * 2, radius * 2, radius * 2, 90, 90); path.CloseFigure(); return path; }
-        private void OnCompanyChanged(object sender, EventArgs e) { companyNameLabel.Text = companyDropdown.SelectedItem.ToString(); }
-        private void SidePanel_Paint(object s, PaintEventArgs e) { e.Graphics.DrawLine(new Pen(Color.FromArgb(30, 255, 136), 1), 299, 0, 299, sidePanel.Height); }
+        // ═══════════════════════════════════════════════════════════════════
+        //  PORTFOLIO VIEW
+        // ═══════════════════════════════════════════════════════════════════
+        private void BuildPortView()
+        {
+            portView = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(7, 9, 18), Visible = false };
+            mainPanel.Controls.Add(portView);
+
+            portView.Controls.Add(new Label
+            {
+                Text = "  PORTFOLIO  —  LIVE HOLDINGS",
+                ForeColor = Color.FromArgb(50, 75, 95),
+                Font = new Font("Segoe UI", 8f, FontStyle.Bold),
+                Dock = DockStyle.Top,
+                Height = 30,
+                TextAlign = ContentAlignment.MiddleLeft,
+                BackColor = Color.FromArgb(5, 8, 16)
+            });
+
+            var items = new[] {
+                new{ name="Apple Inc.",  tick="AAPL",  price="$269.82", chg="▲ +2.34%", up=true,  shares="12",  val="$3,237.84" },
+                new{ name="Google LLC",  tick="GOOGL", price="$142.10", chg="▼ -0.80%", up=false, shares="8",   val="$1,136.80" },
+                new{ name="NVIDIA",      tick="NVDA",  price="$878.50", chg="▲ +5.20%", up=true,  shares="5",   val="$4,392.50" },
+                new{ name="Microsoft",   tick="MSFT",  price="$380.20", chg="▲ +0.90%", up=true,  shares="10",  val="$3,802.00" },
+                new{ name="Tesla Inc.",  tick="TSLA",  price="$251.10", chg="▲ +3.50%", up=true,  shares="15",  val="$3,766.50" },
+                new{ name="Amazon",      tick="AMZN",  price="$187.40", chg="▼ -1.10%", up=false, shares="20",  val="$3,748.00" },
+            };
+
+            Panel scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.Transparent };
+            portView.Controls.Add(scroll);
+
+            int y = 14;
+            foreach (var it in items)
+            {
+                Panel card = new Panel
+                {
+                    Location = new Point(20, y),
+                    Size = new Size(800, 64),
+                    BackColor = Color.FromArgb(10, 14, 28)
+                };
+                card.Paint += (s, e) => {
+                    var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (var pen = new Pen(Color.FromArgb(0, 255, 136, 18), 1))
+                    using (var path = MakeRoundRect(new Rectangle(0, 0, card.Width - 1, card.Height - 1), 6))
+                        g.DrawPath(pen, path);
+                    // left accent bar
+                    bool cardUp = it.up;
+                    Color accent = cardUp ? Color.FromArgb(0, 200, 100) : Color.FromArgb(220, 60, 70);
+                    using (var ab = new SolidBrush(accent))
+                        g.FillRectangle(ab, 0, 12, 3, 40);
+                };
+
+                // Name + ticker
+                card.Controls.Add(new Label { Text = it.name, ForeColor = Color.FromArgb(210, 225, 235), Font = new Font("Segoe UI", 10.5f, FontStyle.Bold), Location = new Point(16, 10), AutoSize = true, BackColor = Color.Transparent });
+                card.Controls.Add(new Label { Text = it.tick, ForeColor = Color.FromArgb(60, 90, 110), Font = new Font("Segoe UI", 8.5f), Location = new Point(16, 32), AutoSize = true, BackColor = Color.Transparent });
+                // Shares
+                card.Controls.Add(new Label { Text = it.shares + " shares", ForeColor = Color.FromArgb(80, 110, 130), Font = new Font("Segoe UI", 8.5f), Location = new Point(280, 22), AutoSize = true, BackColor = Color.Transparent });
+                // Price
+                card.Controls.Add(new Label { Text = it.price, ForeColor = Color.White, Font = new Font("Segoe UI", 11f, FontStyle.Bold), Location = new Point(510, 10), AutoSize = true, BackColor = Color.Transparent });
+                // Change
+                card.Controls.Add(new Label
+                {
+                    Text = it.chg,
+                    ForeColor = it.up ? Color.FromArgb(0, 210, 100) : Color.FromArgb(255, 70, 80),
+                    Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                    Location = new Point(510, 34),
+                    AutoSize = true,
+                    BackColor = Color.Transparent
+                });
+                // Portfolio value
+                card.Controls.Add(new Label { Text = it.val, ForeColor = Color.FromArgb(140, 170, 180), Font = new Font("Segoe UI", 9f), Location = new Point(660, 22), AutoSize = true, BackColor = Color.Transparent });
+
+                scroll.Controls.Add(card);
+                y += 76;
+            }
+
+            // Summary bar
+            Panel sumBar = new Panel { Dock = DockStyle.Bottom, Height = 46, BackColor = Color.FromArgb(6, 9, 20) };
+            sumBar.Paint += (s, e) => {
+                e.Graphics.DrawLine(new Pen(Color.FromArgb(0, 255, 136, 25), 1), 0, 0, sumBar.Width, 0);
+            };
+            sumBar.Controls.Add(new Label { Text = "Total Portfolio Value:", ForeColor = Color.FromArgb(80, 110, 130), Font = new Font("Segoe UI", 9f), Location = new Point(22, 13), AutoSize = true });
+            sumBar.Controls.Add(new Label { Text = "$20,083.64", ForeColor = Color.FromArgb(0, 220, 110), Font = new Font("Segoe UI", 13f, FontStyle.Bold), Location = new Point(190, 9), AutoSize = true });
+            sumBar.Controls.Add(new Label { Text = "▲ +2.14% today", ForeColor = Color.FromArgb(0, 180, 90), Font = new Font("Segoe UI", 9f, FontStyle.Bold), Location = new Point(310, 15), AutoSize = true });
+            portView.Controls.Add(sumBar);
+        }
+
+        // ═══════════════════════════════════════════════════════════════════
+        //  CHART VIEW
+        // ═══════════════════════════════════════════════════════════════════
+        private void BuildChartView()
+        {
+            chartView = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(7, 9, 18), Visible = false };
+            mainPanel.Controls.Add(chartView);
+
+            chartCanvas = new Panel
+            {
+                Location = new Point(20, 18),
+                Size = new Size(940, 400),
+                BackColor = Color.FromArgb(9, 12, 24)
+            };
+            chartCanvas.Paint += DrawChart;
+            chartView.Controls.Add(chartCanvas);
+
+            chartMsg = new Label
+            {
+                Text = "No data — run a prediction first",
+                ForeColor = Color.FromArgb(45, 65, 80),
+                Font = new Font("Segoe UI", 9.5f),
+                Location = new Point(20, 428),
+                AutoSize = true
+            };
+            chartView.Controls.Add(chartMsg);
+        }
+
+        private void DrawChart(object sender, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            int W = chartCanvas.Width, H = chartCanvas.Height;
+            int pL = 68, pR = 20, pT = 24, pB = 40;
+            int cw = W - pL - pR, ch = H - pT - pB;
+
+            // Background gradient
+            using (var bg = new LinearGradientBrush(new Point(0, 0), new Point(0, H), Color.FromArgb(9, 12, 24), Color.FromArgb(6, 8, 18)))
+                g.FillRectangle(bg, 0, 0, W, H);
+
+            if (lastPrices == null || lastPrices.Length < 2)
+            {
+                using (var b = new SolidBrush(Color.FromArgb(35, 55, 70)))
+                using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                    g.DrawString("Run a prediction to see the chart", new Font("Segoe UI", 11f), b, new RectangleF(0, 0, W, H), sf);
+                return;
+            }
+
+            double mn = lastPrices.Min(), mx = lastPrices.Max();
+            double pad = (mx - mn) * 0.12;
+            double lo = mn - pad, hi = mx + pad, rng = hi - lo;
+            Color lc = lastBullish ? Color.FromArgb(0, 210, 100) : Color.FromArgb(240, 60, 70);
+
+            // Grid lines + Y labels
+            using (var gPen = new Pen(Color.FromArgb(14, 22, 36), 1))
+            using (var fnt = new Font("Consolas", 7.5f))
+            using (var lb = new SolidBrush(Color.FromArgb(55, 80, 100)))
+            {
+                for (int i = 0; i <= 6; i++)
+                {
+                    float y = pT + i * (float)ch / 6;
+                    double val = hi - i * (hi - lo) / 6;
+                    g.DrawLine(gPen, pL, y, W - pR, y);
+                    g.DrawString("$" + val.ToString("0.00"), fnt, lb, 2, y - 7);
+                }
+            }
+
+            // Points
+            PointF[] pts = new PointF[lastPrices.Length];
+            for (int i = 0; i < lastPrices.Length; i++)
+            {
+                float x = pL + (float)i / (lastPrices.Length - 1) * cw;
+                float y = pT + (float)((1 - (lastPrices[i] - lo) / rng) * ch);
+                pts[i] = new PointF(x, y);
+            }
+
+            // Area fill
+            PointF[] fill = new PointF[pts.Length + 2];
+            fill[0] = new PointF(pts[0].X, H - pB);
+            Array.Copy(pts, 0, fill, 1, pts.Length);
+            fill[fill.Length - 1] = new PointF(pts[pts.Length - 1].X, H - pB);
+            using (var br = new LinearGradientBrush(new Point(0, pT), new Point(0, H - pB),
+                Color.FromArgb(55, lc), Color.FromArgb(4, lc)))
+                g.FillPolygon(br, fill);
+
+            // Line
+            using (var lpen = new Pen(lc, 2.5f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+                g.DrawLines(lpen, pts);
+
+            // Dots on every 5th point
+            foreach (var (p, i) in pts.Select((p, i) => (p, i)).Where(x => x.i % 5 == 0 || x.i == pts.Length - 1))
+            {
+                g.FillEllipse(new SolidBrush(Color.FromArgb(7, 9, 18)), p.X - 4, p.Y - 4, 8, 8);
+                g.FillEllipse(new SolidBrush(lc), p.X - 2.5f, p.Y - 2.5f, 5, 5);
+            }
+
+            // X axis
+            DateTime today = DateTime.Today;
+            using (var fnt = new Font("Segoe UI", 7.5f))
+            using (var lb = new SolidBrush(Color.FromArgb(55, 80, 100)))
+            {
+                for (int i = 0; i < lastPrices.Length; i += 5)
+                    g.DrawString(today.AddDays(i + 1).ToString("dd MMM"), fnt, lb, pts[i].X - 16, H - pB + 6);
+            }
+
+            // Trend label top-right
+            string trend = lastBullish ? "↑ Bullish Trend" : "↓ Bearish Trend";
+            using (var fnt = new Font("Segoe UI", 9f, FontStyle.Bold))
+            using (var lb = new SolidBrush(lc))
+                g.DrawString(trend, fnt, lb, W - 110, pT + 4);
+        }
+
+        // ═══════════════════════════════════════════════════════════════════
+        //  LOADING OVERLAY
+        // ═══════════════════════════════════════════════════════════════════
+        private void BuildLoadingOverlay()
+        {
+            loadingOverlay = new Panel
+            {
+                Size = new Size(380, 160),
+                BackColor = Color.FromArgb(12, 16, 32),
+                Visible = false
+            };
+            loadingOverlay.Paint += (s, e) => {
+                var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var pen = new Pen(Color.FromArgb(0, 255, 136, 60), 1.5f))
+                using (var path = MakeRoundRect(new Rectangle(0, 0, loadingOverlay.Width - 1, loadingOverlay.Height - 1), 10))
+                    g.DrawPath(pen, path);
+            };
+
+            loadingLabel = new Label
+            {
+                Text = "⏳  Connecting to FastAPI",
+                ForeColor = Color.FromArgb(0, 210, 110),
+                Font = new Font("Segoe UI", 11f, FontStyle.Bold),
+                Location = new Point(30, 40),
+                AutoSize = true,
+                BackColor = Color.Transparent
+            };
+            loadingOverlay.Controls.Add(loadingLabel);
+
+            Label sub = new Label
+            {
+                Text = "Please wait — fetching live predictions…",
+                ForeColor = Color.FromArgb(70, 100, 120),
+                Font = new Font("Segoe UI", 9f),
+                Location = new Point(30, 72),
+                AutoSize = true,
+                BackColor = Color.Transparent
+            };
+            loadingOverlay.Controls.Add(sub);
+
+            Label hint = new Label
+            {
+                Text = "FastAPI  ›  http://127.0.0.1:8000",
+                ForeColor = Color.FromArgb(40, 65, 80),
+                Font = new Font("Consolas", 8f),
+                Location = new Point(30, 100),
+                AutoSize = true,
+                BackColor = Color.Transparent
+            };
+            loadingOverlay.Controls.Add(hint);
+
+            mainPanel.Controls.Add(loadingOverlay);
+            loadingOverlay.BringToFront();
+
+            // Animated dots timer
+            dotTimer = new System.Windows.Forms.Timer { Interval = 500 };
+            dotTimer.Tick += (s, e) => {
+                dotCount = (dotCount + 1) % 4;
+                string dots = new string('.', dotCount);
+                loadingLabel.Text = "⏳  Connecting to FastAPI" + dots;
+            };
+        }
+
+        private void ShowLoading(bool show, string ticker = "")
+        {
+            if (show)
+            {
+                loadingOverlay.Location = new Point(
+                    (mainPanel.Width - loadingOverlay.Width) / 2,
+                    (mainPanel.Height - loadingOverlay.Height) / 2
+                );
+                loadingOverlay.Visible = true;
+                loadingOverlay.BringToFront();
+                dotTimer.Start();
+            }
+            else
+            {
+                dotTimer.Stop();
+                loadingOverlay.Visible = false;
+            }
+        }
+
+        // ═══════════════════════════════════════════════════════════════════
+        //  VIEW SWITCHER
+        // ═══════════════════════════════════════════════════════════════════
+        private void ShowView(string v)
+        {
+            predView.Visible = false;
+            portView.Visible = false;
+            chartView.Visible = false;
+
+            switch (v)
+            {
+                case "pred":
+                    predView.Visible = true;
+                    mainTitle.Text = "AI Prediction Engine";
+                    SetNavActive(btnPred);
+                    break;
+                case "port":
+                    portView.Visible = true;
+                    mainTitle.Text = "Portfolio Dashboard";
+                    SetNavActive(btnPort);
+                    break;
+                case "chart":
+                    chartView.Visible = true;
+                    mainTitle.Text = "Live Chart View";
+                    SetNavActive(btnChart);
+                    chartCanvas.Invalidate();
+                    break;
+            }
+        }
+
+        // ═══════════════════════════════════════════════════════════════════
+        //  FETCH FROM FASTAPI  — NO DUMMY DATA, WAIT FOREVER UNTIL IT RESPONDS
+        // ═══════════════════════════════════════════════════════════════════
+        private async Task RunPrediction()
+        {
+            int idx = companyDropdown.SelectedIndex;
+            string ticker = tickers[idx];
+            string name = companies[idx];
+            string url = $"http://127.0.0.1:8000/predict/{ticker}";
+
+            // Lock button while loading
+            btnRun.Enabled = false;
+            ShowView("pred");
+            ShowLoading(true, ticker);
+
+            predGrid.Rows.Clear();
+            statusBadge.Text = "⏳ LOADING";
+            statusBadge.ForeColor = Color.FromArgb(220, 170, 0);
+            statusBadge.BackColor = Color.FromArgb(28, 22, 0);
+
+            predStatus.Text = $"  ⏳  Fetching 30-day predictions for {name} from FastAPI…";
+            predStatus.ForeColor = Color.FromArgb(180, 150, 0);
+
+            double[] prices = null;
+            int attempt = 0;
+
+            // Keep retrying until we get a valid response — no fallback
+            while (prices == null)
+            {
+                attempt++;
+                try
+                {
+                    string json = await http.GetStringAsync(url);
+
+                    // FastAPI may return the array directly OR wrapped in {"next_30_days_predictions":[...]}
+                    json = json.Trim();
+                    JArray arr;
+
+                    if (json.StartsWith("["))
+                    {
+                        // Raw array
+                        arr = JArray.Parse(json);
+                    }
+                    else
+                    {
+                        var obj = JObject.Parse(json);
+                        // Try common key names
+                        arr = (JArray)(obj["next_30_days_predictions"] ?? obj["predictions"] ?? obj["data"]);
+                    }
+
+                    if (arr == null || arr.Count == 0)
+                        throw new Exception("Empty data from API");
+
+                    prices = new double[arr.Count];
+                    for (int i = 0; i < arr.Count; i++)
+                        prices[i] = Convert.ToDouble(arr[i]);
+                }
+                catch (Exception ex)
+                {
+                    string reason = ex.Message.Contains("Connection refused") || ex.Message.Contains("actively refused")
+                        ? "Server not started"
+                        : ex.Message.Contains("timed out") ? "Timed out" : "Internal server error";
+
+                    // Update status to show retry — keep spinning
+                    if (loadingOverlay.IsHandleCreated)
+                        loadingOverlay.Invoke((Action)(() => {
+                            loadingLabel.Text = $"⏳  Attempt {attempt}  ({reason})";
+                        }));
+
+                    predStatus.Text = $"  ⚠  Attempt {attempt} — {reason} — retrying in 2s…";
+                    predStatus.ForeColor = Color.FromArgb(200, 130, 0);
+                    Application.DoEvents();
+
+                    await Task.Delay(2000);
+                }
+            }
+
+            ShowLoading(false);
+            btnRun.Enabled = true;
+            FillGrid(idx, ticker, name, prices);
+        }
+
+        // ═══════════════════════════════════════════════════════════════════
+        //  FILL GRID WITH REAL DATA
+        // ═══════════════════════════════════════════════════════════════════
+        private void FillGrid(int idx, string ticker, string name, double[] prices)
+        {
+            predGrid.Rows.Clear();
+
+            DateTime today = DateTime.Today;
+            bool bullish = prices[prices.Length - 1] > prices[0];
+            lastPrices = prices;
+            lastBullish = bullish;
+            lastTicker = ticker;
+
+            string[] sentBull = { "Bullish 🟢", "Bullish 🟢", "Strong Buy 💹", "Neutral ⬜", "Cautious 🟡" };
+            string[] sentBear = { "Bearish 🔴", "Bearish 🔴", "Sell 📉", "Neutral ⬜", "Cautious 🟡" };
+            string[] sents = bullish ? sentBull : sentBear;
+
+            int[] volBase = { 12, 9, 15, 11, 8, 14, 10, 13, 7, 16, 11, 9, 12, 8, 14, 10, 13, 7, 15, 11 };
+            Random rng = new Random(idx * 13 + 7);
+
+            for (int i = 0; i < prices.Length; i++)
+            {
+                double p = prices[i];
+                double prev = i == 0 ? prices[0] - (prices[1] - prices[0]) : prices[i - 1];
+                double delta = p - prev;
+                bool isUp = delta >= 0;
+
+                string chgTxt = (isUp ? "▲ +" : "▼ ")
+                    + Math.Abs(delta).ToString("F2")
+                    + "  ("
+                    + (Math.Abs(delta / prev) * 100).ToString("F2") + "%)";
+
+                string signal = delta > 3 ? "Strong Buy" : delta > 0 ? "Buy" : delta < -3 ? "Strong Sell" : "Sell";
+                string sent = sents[i % sents.Length];
+                long vol = (long)(volBase[i % volBase.Length] * 1_000_000L + rng.Next(100_000, 900_000));
+
+                int r = predGrid.Rows.Add(
+                    i + 1,
+                    today.AddDays(i + 1).ToString("ddd, dd MMM yyyy"),
+                    "  $" + p.ToString("F2"),
+                    chgTxt,
+                    signal,
+                    sent,
+                    vol.ToString("N0")
+                );
+
+                predGrid.Rows[r].Tag = isUp ? "up" : "down";
+
+                // Price cell — white bold
+                predGrid.Rows[r].Cells["price"].Style.ForeColor = Color.FromArgb(230, 240, 245);
+                predGrid.Rows[r].Cells["price"].Style.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+
+                // Sentiment cell color
+                predGrid.Rows[r].Cells["sent"].Style.ForeColor =
+                    sent.Contains("Bull") || sent.Contains("Buy") ? Color.FromArgb(0, 185, 90) :
+                    sent.Contains("Bear") || sent.Contains("Sell") ? Color.FromArgb(220, 60, 70) :
+                                                                     Color.FromArgb(120, 140, 160);
+
+                // Date left-align
+                predGrid.Rows[r].Cells["date"].Style.Alignment = DataGridViewContentAlignment.MiddleLeft;
+            }
+
+            // Update status bar
+            statusBadge.Text = "● LIVE";
+            statusBadge.ForeColor = Color.FromArgb(0, 210, 100);
+            statusBadge.BackColor = Color.FromArgb(0, 40, 20);
+
+            string trendWord = bullish ? "↑ Bullish" : "↓ Bearish";
+            predStatus.Text = $"  ✅  {prices.Length} predictions loaded  |  {ticker}  |  {trendWord}  |  Accuracy: {modelAcc[idx]}  |  Confidence: {modelConf[idx]}";
+            predStatus.ForeColor = Color.FromArgb(0, 170, 90);
+
+            chartMsg.Text = $"{ticker} — 30-day AI forecast  |  {trendWord}  |  Range: ${prices.Min():F2} – ${prices.Max():F2}";
+            chartCanvas.Invalidate();
+        }
+
+        // ═══════════════════════════════════════════════════════════════════
+        //  HELPERS
+        // ═══════════════════════════════════════════════════════════════════
+        private GraphicsPath MakeRoundRect(Rectangle r, int radius)
+        {
+            var path = new GraphicsPath();
+            path.AddArc(r.X, r.Y, radius * 2, radius * 2, 180, 90);
+            path.AddArc(r.Right - radius * 2, r.Y, radius * 2, radius * 2, 270, 90);
+            path.AddArc(r.Right - radius * 2, r.Bottom - radius * 2, radius * 2, radius * 2, 0, 90);
+            path.AddArc(r.X, r.Bottom - radius * 2, radius * 2, radius * 2, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
     }
 }

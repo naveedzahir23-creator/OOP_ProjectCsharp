@@ -12,9 +12,9 @@ namespace oop
         //  DATABASE SETTINGS  ← change these three values
         // ──────────────────────────────────────────────────
         private const string DB_HOST = "localhost";
-        private const string DB_NAME = "projectoop";   // ← your DB
+        private const string DB_NAME = "oop";   // ← your DB
         private const string DB_USER = "root";
-        private const string DB_PASSWORD = "wc2028aus@naveed";     // ← your password
+        private const string DB_PASSWORD = "naveed123";     // ← your password
         private const string DB_TABLE = "users";      // ← your table
         //   Expected table columns: email VARCHAR, password VARCHAR
         //   CREATE TABLE users (
